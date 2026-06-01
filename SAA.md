@@ -983,11 +983,32 @@ Exam clue: "replace tape backups" → **Tape Gateway**
 
 ## Snow Family
 
-| Service | Use |
-|----------|----------|
-| Snowcone | Small |
-| Snowball Edge | Large |
-| Snowmobile | Extremely large |
+Physical devices AWS ships to you for offline data transfer and/or edge compute. No network transfer.
+
+| Device | Storage | Compute | Use |
+|--------|---------|---------|-----|
+| **Snowcone** | 8 TB HDD / 14 TB SSD | 2 vCPUs, 4 GB RAM | Small, portable, ruggedized; fits in a backpack |
+| **Snowball Edge Storage Optimized** | 80 TB usable | 40 vCPUs, 80 GB RAM | Bulk data migration (primary use case) |
+| **Snowball Edge Compute Optimized** | 28 TB usable | 52 vCPUs, 208 GB RAM + optional GPU | Edge ML, video analysis, local processing |
+| **Snowmobile** | Up to 100 PB | — | Exabyte-scale migration (a truck) |
+
+**Storage Optimized vs Compute Optimized:**
+- **Storage Optimized** = maximize data you can transfer; less compute
+- **Compute Optimized** = run EC2 AMIs / Lambda at the edge; less storage; GPU option for ML
+
+**Pricing (Snowball Edge):**
+- Service fee per job (includes 10 free on-device days)
+- Extra daily charge after 10 days
+- Data transfer INTO AWS = free; OUT = standard rates
+
+**When to use Snow vs DataSync:**
+- Snow = no reliable internet, huge dataset (TB–PB), one-time migration
+- DataSync = online, recurring/scheduled sync, NFS/SMB/S3
+
+Exam clue: "petabytes of data, limited bandwidth" → **Snowball Edge**
+Exam clue: "100 PB+ migration" → **Snowmobile**
+Exam clue: "run compute at remote/disconnected site" → **Snowball Edge Compute Optimized**
+Exam clue: "transfer large data center to AWS, no internet" → **Snowball Edge** (if < 100 PB) or **Snowmobile** (if exabyte scale)
 
 ---
 
@@ -1511,15 +1532,36 @@ Exam clue: "different users need different views of the same S3 object" → **S3
 |------|-----|
 | gp3 | General purpose, baseline 3000 IOPS (preferred over gp2) |
 | gp2 | General purpose, IOPS tied to size |
-| io2 Block Express | High-performance, mission-critical IOPS |
-| io1 | High IOPS |
-| st1 | Throughput optimized HDD (big data, log processing) |
+| io2 Block Express | High-performance, mission-critical IOPS (up to 256,000 IOPS) |
+| io1 | High IOPS (up to 64,000 IOPS) |
+| st1 | Throughput optimized HDD (big data, log processing — NOT random IOPS) |
 | sc1 | Cold HDD, cheapest (infrequent access) |
 
 Rules:
 - Only **gp2/gp3, io1/io2** can be boot volumes
 - st1 and sc1 cannot be boot volumes
 - **io2** supports Multi-Attach (multiple EC2 instances)
+
+---
+
+## EC2 Instance Store
+
+**Physically attached NVMe storage** — highest possible IOPS, but **ephemeral** (data lost on stop/terminate).
+
+| Attribute | Value |
+|-----------|-------|
+| IOPS | Millions (far exceeds any EBS type) |
+| Persistence | **Ephemeral** — survives reboot, lost on stop/terminate/failure |
+| Use case | Temporary data: buffers, caches, scratch space, render jobs |
+| Cost | Included in instance price (no extra charge) |
+
+**Instance Store vs EBS:**
+- Instance Store = fastest, cheapest, temporary
+- EBS = persistent, flexible, survives instance stop
+
+Exam clue: "highest IOPS + temporary / scratch data" → **Instance Store** (storage-optimized EC2)
+Exam clue: "data must survive instance stop or failure" → **EBS** (not instance store)
+Exam trap: "40,000 IOPS for temp rendering data" → **Instance Store** beats io1/io2 on cost AND performance for ephemeral workloads
 
 ---
 
@@ -1581,6 +1623,30 @@ Exam clue: "script running on EC2 needs temporary credentials without hardcoding
 ---
 
 # Auto Scaling — Detail
+
+## ASG Capacity Settings
+
+Every Auto Scaling Group has three capacity values:
+
+| Setting | Meaning |
+|---------|---------|
+| **Minimum** | Floor — ASG will never go below this count |
+| **Desired** | Target — ASG tries to maintain this count at all times |
+| **Maximum** | Ceiling — ASG will never exceed this count |
+
+```text
+Example: Min=2, Desired=4, Max=10
+  → Always at least 2 instances running
+  → Starts with 4 instances
+  → Can scale out up to 10 under load
+```
+
+Scaling policies adjust **Desired** (within Min/Max bounds). You cannot scale below Min or above Max.
+
+Exam clue: "ensure at least 2 instances are always running" → set **Minimum = 2**
+Exam clue: "cap costs by limiting instance count" → set **Maximum**
+
+---
 
 ## Scaling Policies
 
@@ -3258,6 +3324,25 @@ D. AWS Config rules
 - **SCP** = max permissions for an **account** (Organizations)
 - **Permission Boundary** = max permissions for an **IAM entity** (user/role)
 - **IAM policy** = what the entity actually gets
+
+---
+
+## Q21 — High IOPS temporary storage
+
+A media company is designing a solution for graphic rendering. The application requires up to 400 GB of storage for temporary data that is discarded after rendering. The application requires approximately 40,000 random IOPS.
+
+What is the MOST cost-effective storage option?
+
+A. A storage-optimized EC2 instance with instance store storage
+B. A Provisioned IOPS SSD (io1 or io2) EBS volume
+C. A burstable EC2 instance with a Throughput Optimized HDD (st1) EBS volume
+D. A burstable EC2 instance with Amazon S3 over a VPC endpoint
+
+**Answer: A**
+
+**Why:** The data is **temporary** (discarded after use) and requires **high random IOPS**. Instance store is physically attached NVMe — delivers the highest IOPS at no additional cost (included in the instance price). io1/io2 EBS can hit high IOPS but costs extra per GB + IOPS and persists unnecessarily. st1 is throughput-optimized HDD — low IOPS, wrong type entirely. S3 is object storage, not suitable for 40,000 random IOPS.
+
+**Memorize:** "high IOPS + temporary/scratch data + cost-effective" → **Instance Store**
 
 ---
 
